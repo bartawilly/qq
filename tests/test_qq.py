@@ -497,7 +497,7 @@ try:
     check("read-only config: hooks stay off (no trust without the trust list)", hook_env("prompt", dict(ENV, CLAUDE_PROJECT_DIR=sand, XDG_CONFIG_HOME=ro), session_id="S", cwd=sand, prompt="hello").strip() == "")
     renumber_disk(os.path.join(sand, ".qq"), ro)
     r3 = run(sys.executable, QQ, "new", "z", "--title", "t3", cwd=sand, env=dict(ENV, CLAUDE_PROJECT_DIR=sand, XDG_CONFIG_HOME=ro))
-    check("read-only config: qq new still works after a restart", r3.returncode == 0 and r3.stdout.strip().endswith(".md"))
+    check("read-only config: the right inode on another device is refused (a mounted image carries its inodes)", r3.returncode != 0 and "not created by qq" in r3.stderr)
     os.chmod(ro, 0o700)
     check("qq list shows the hook status", "hooks: active" in cli("list").stdout)
 finally:

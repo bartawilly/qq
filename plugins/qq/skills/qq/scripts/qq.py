@@ -199,15 +199,16 @@ def trusted(qdir: str) -> bool:
 def own_origin(qdir: str) -> bool:
     """CLI-only fallback for sandboxes that can't write ~/.config: qq records the folder's
     device and inode in .state/origin when it creates the queue. A copy that arrived in a clone
-    or zip has a new inode, so it never matches; the device is not compared, as in trusted().
-    Hooks never use this; they need real trust."""
+    or zip has a new inode, so it never matches. The device is compared here, unlike in trusted():
+    there is no nonce to check, and a mounted image keeps its inodes. So a renumbered disk is
+    refused until the human trusts the queue. Hooks never use this; they need real trust."""
     if os.name == "nt":
         return False
     try:
         with open(os.path.join(qdir, ".state", "origin"), encoding="utf-8") as fh:
-            recorded = fh.read().strip().split("\t")
-        inode = os.stat(qdir).st_ino
-        return bool(inode) and len(recorded) == 2 and recorded[1] == str(inode)
+            recorded = fh.read().strip()
+        st = os.stat(qdir)
+        return bool(st.st_dev and st.st_ino) and recorded == f"{st.st_dev}\t{st.st_ino}"
     except OSError:
         return False
 
