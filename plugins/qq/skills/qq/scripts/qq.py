@@ -30,7 +30,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 SCRIPT = os.path.realpath(__file__)  # skills.sh installs are symlinks; hooks need the real file
 
 ID_RE = re.compile(r"^\s*(Q\d{4,6})\b")
@@ -182,14 +182,16 @@ def trusted(qdir: str) -> bool:
     arrived with a clone or a download, so nobody can plant questions in your prompts.
 
     The entry is path + device + inode + a random nonce stored inside the queue. Inodes can be
-    reused (ext4), so the nonce is what makes a deleted-and-replaced folder untrusted."""
+    reused (ext4), so the nonce is what makes a deleted-and-replaced folder untrusted. The device
+    is recorded but not compared: the system may renumber a disk at every restart (macOS does)."""
     nonce = read_nonce(qdir)
     if not nonce:
         return False
     try:
-        me = f"{identity(qdir)}\t{nonce}"
+        real, _device, inode = identity(qdir).rsplit("\t", 2)
         with open(TRUST_FILE, encoding="utf-8") as fh:
-            return me in {line.rstrip("\n") for line in fh}
+            entries = [line.rstrip("\n").rsplit("\t", 3) for line in fh]
+        return any(len(e) == 4 and (e[0], e[2], e[3]) == (real, inode, nonce) for e in entries)
     except OSError:
         return False
 
@@ -197,14 +199,15 @@ def trusted(qdir: str) -> bool:
 def own_origin(qdir: str) -> bool:
     """CLI-only fallback for sandboxes that can't write ~/.config: qq records the folder's
     device and inode in .state/origin when it creates the queue. A copy that arrived in a clone
-    or zip has a new inode, so it never matches. Hooks never use this; they need real trust."""
+    or zip has a new inode, so it never matches; the device is not compared, as in trusted().
+    Hooks never use this; they need real trust."""
     if os.name == "nt":
         return False
     try:
         with open(os.path.join(qdir, ".state", "origin"), encoding="utf-8") as fh:
-            recorded = fh.read().strip()
-        st = os.stat(qdir)
-        return bool(st.st_dev and st.st_ino) and recorded == f"{st.st_dev}\t{st.st_ino}"
+            recorded = fh.read().strip().split("\t")
+        inode = os.stat(qdir).st_ino
+        return bool(inode) and len(recorded) == 2 and recorded[1] == str(inode)
     except OSError:
         return False
 

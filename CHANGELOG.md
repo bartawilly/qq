@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- **A restart no longer locks you out of your own queue.** macOS can give the disk another device number at each restart, and qq compared it, so it refused the queue ("was not created by qq on this machine") and its hooks went quiet. The path, inode and nonce must still match, and a copied folder is still refused.
+
 ## 0.1.1
 
 - **Headless runs never count as you being here.** `claude -p` and Agent SDK runs record an `sdk-*` entrypoint, so a scheduled job in a qq repository can no longer mark you present and let other sessions open question boxes while you're away. Found in the live install check.

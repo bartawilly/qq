@@ -447,6 +447,32 @@ try:
     run(sys.executable, QQ, "init", cwd=planted, env=env_pl)
     shutil.rmtree(os.path.join(planted, ".qq")); os.makedirs(os.path.join(planted, ".qq", "open"))
     check("a queue replaced at the same path is no longer trusted", run(sys.executable, QQ, "list", cwd=planted, env=env_pl).returncode != 0)
+    # --- a restart may give the disk another device number (macOS does); the folder is still the same one ---
+    def renumber_disk(qdir, config):
+        """Record another device number than the live one, as after a restart; path, inode and nonce stay."""
+        origin = os.path.join(qdir, ".state", "origin")
+        with open(origin) as fh:
+            dev, ino = fh.read().strip().split("\t")
+        with open(origin, "w") as fh:
+            fh.write(f"{int(dev) + 5}\t{ino}\n")
+        trust_list = os.path.join(config, "qq", "trusted-queues")
+        if os.path.exists(trust_list):
+            with open(trust_list) as fh:
+                text = fh.read()
+            with open(trust_list, "w") as fh:
+                fh.write(text.replace(f"\t{dev}\t{ino}\t", f"\t{int(dev) + 5}\t{ino}\t"))
+    nocard = dict(questions=[dict(question="x", header="Fees")])
+    reb = os.path.join(T, "restarted"); os.makedirs(reb)
+    env_reb = dict(ENV, CLAUDE_PROJECT_DIR=reb)
+    run(sys.executable, QQ, "init", cwd=reb, env=env_reb)
+    renumber_disk(os.path.join(reb, ".qq"), ENV["XDG_CONFIG_HOME"])
+    check("a new device number after a restart: qq list still works, hooks active", "hooks: active" in run(sys.executable, QQ, "list", cwd=reb, env=env_reb).stdout)
+    check("a new device number after a restart: the gate is still on", denied(hook_env("pre", env_reb, session_id="LIVE", cwd=reb, tool_input=nocard)))
+    copy = os.path.join(T, "copied-queue")
+    shutil.copytree(os.path.join(reb, ".qq"), copy)
+    shutil.rmtree(os.path.join(reb, ".qq")); os.rename(copy, os.path.join(reb, ".qq"))
+    check("a COPY put at the same path is not trusted, even with the nonce inside", run(sys.executable, QQ, "list", cwd=reb, env=env_reb).returncode != 0
+          and hook_env("pre", env_reb, session_id="LIVE", cwd=reb, tool_input=nocard) == "")
     # --- umask 002, read-only config, status line ---
     um = os.path.join(T, "umask"); os.makedirs(um)
     env_um = dict(ENV, CLAUDE_PROJECT_DIR=um)
@@ -469,6 +495,9 @@ try:
     r2 = run(sys.executable, QQ, "new", "y", "--title", "t2", cwd=sand, env=dict(ENV, CLAUDE_PROJECT_DIR=sand, XDG_CONFIG_HOME=ro))
     check("read-only config: a SECOND qq new also works (no lock-out in sandboxes)", r2.returncode == 0 and r2.stdout.strip().endswith(".md"))
     check("read-only config: hooks stay off (no trust without the trust list)", hook_env("prompt", dict(ENV, CLAUDE_PROJECT_DIR=sand, XDG_CONFIG_HOME=ro), session_id="S", cwd=sand, prompt="hello").strip() == "")
+    renumber_disk(os.path.join(sand, ".qq"), ro)
+    r3 = run(sys.executable, QQ, "new", "z", "--title", "t3", cwd=sand, env=dict(ENV, CLAUDE_PROJECT_DIR=sand, XDG_CONFIG_HOME=ro))
+    check("read-only config: qq new still works after a restart", r3.returncode == 0 and r3.stdout.strip().endswith(".md"))
     os.chmod(ro, 0o700)
     check("qq list shows the hook status", "hooks: active" in cli("list").stdout)
 finally:
